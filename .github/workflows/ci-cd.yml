@@ -1,0 +1,70 @@
+name: CI-CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: read
+
+    env:
+      PROJECT_ID: optimal-aegis-478500-a4
+      REGION: asia-south1
+      CLUSTER_NAME: flask-cluster
+      CLUSTER_ZONE: asia-south1-a
+      REPOSITORY: flask-repo
+      IMAGE_NAME: flask-app
+
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.10"
+
+    - name: Install dependencies & run tests
+      run: |
+        pip install -r requirements.txt
+        pytest
+
+    - name: Authenticate to GCP using OIDC
+      uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: projects/67223671024/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+        service_account: github-ci-sa@optimal-aegis-478500-a4.iam.gserviceaccount.com
+
+    - name: Setup gcloud
+      uses: google-github-actions/setup-gcloud@v2
+
+    - name: Configure Docker for Artifact Registry
+      run: |
+        gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
+
+    - name: Build and Push Docker Image
+      run: |
+        docker build -t asia-south1-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$IMAGE_NAME:${{ github.sha }} .
+        docker push asia-south1-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$IMAGE_NAME:${{ github.sha }}
+
+    - name: Get GKE credentials
+      run: |
+        gcloud container clusters get-credentials $CLUSTER_NAME \
+          --zone $CLUSTER_ZONE \
+          --project $PROJECT_ID
+
+    - name: Deploy to GKE
+      run: |
+        kubectl apply -f k8s/
+        kubectl set image deployment/flask-app \
+          flask=asia-south1-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$IMAGE_NAME:${{ github.sha }}
+
+    - name: Verify rollout
+      run: |
+        kubectl rollout status deployment/flask-app
+
