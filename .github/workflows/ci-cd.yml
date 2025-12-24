@@ -62,9 +62,9 @@ jobs:
       run: |
         kubectl apply -f k8s/
         kubectl set image deployment/flask-app \
-          flask=asia-south1-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$IMAGE_NAME:${{ github.sha }}
+          flask=asia-south1-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$IMAGE_NAME:${{ github.sha }} \
+          --namespace default
 
     - name: Verify rollout
       run: |
-        kubectl rollout status deployment/flask-app
-
+        kubectl rollout status deployment/flask-app --namespace default
